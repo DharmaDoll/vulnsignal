@@ -18,7 +18,8 @@ from sync.common import FetchError, fetch_text
 
 DUCKDUCKGO_URL = "https://html.duckduckgo.com/html/"
 HATENA_SEARCH_URL = "https://b.hatena.ne.jp/q/"
-HATENA_DEFAULT_USERS = 20
+HATENA_DEFAULT_USERS = 30
+HATENA_QUERY_TERMS = ("脆弱性", "脆弱")
 HATENA_DEFAULT_DATE_RANGE = "m"
 HATENA_DEFAULT_SORT = "popular"
 HATENA_DEFAULT_TARGET = "text"
@@ -248,6 +249,8 @@ def search_hatena(
         try:
             hatena_users = int(users_match.group("users"))
         except (TypeError, ValueError):
+            continue
+        if hatena_users < users:
             continue
         body_text = strip_tags(body)
         cve_ids = extract_cve_ids(" ".join(part for part in (title, body_text, target_url) if part))
@@ -536,8 +539,9 @@ def discover_hot_candidates(
                 if len(candidate_ids) >= max_candidates:
                     break
 
-    if enable_hatena and len(candidate_ids) < max_candidates:
-        for term in baseline_query_terms:
+    if enable_hatena:
+        hatena_added = 0
+        for term in HATENA_QUERY_TERMS:
             search_query = (
                 f"{HATENA_SEARCH_URL}{quote(term, safe='')}"
                 f"?users={HATENA_DEFAULT_USERS}&sort={HATENA_DEFAULT_SORT}"
@@ -546,7 +550,8 @@ def discover_hot_candidates(
             search_queries.append(search_query)
             try:
                 query_hits = search_hatena(term, results_per_query=results_per_query)
-            except FetchError:
+            except FetchError as exc:
+                fetch_errors.append({"feed": "Hatena Bookmark", "query": search_query, "error": str(exc)})
                 continue
             for hit in query_hits:
                 metadata = hit.metadata or {}
@@ -567,11 +572,11 @@ def discover_hot_candidates(
                     "cve_ids": cve_ids,
                 }
                 hits.append(item)
-                admit(cve_ids)
-                if len(candidate_ids) >= max_candidates:
-                    break
-            if len(candidate_ids) >= max_candidates:
-                break
+                for vuln_id in cve_ids:
+                    if vuln_id not in seen_ids and hatena_added < max_candidates:
+                        seen_ids.add(vuln_id)
+                        candidate_ids.append(vuln_id)
+                        hatena_added += 1
 
     return {
         "query_count": len(search_queries),
@@ -816,8 +821,7 @@ def collect_hot_evidence_for_vuln(
         for query in queries:
             hits.extend(search_duckduckgo(query, results_per_query=results_per_query))
 
-        hatena_seed = _normalize_search_phrase(title) or _normalize_search_phrase(summary)
-        if hatena_seed:
+        for hatena_seed in HATENA_QUERY_TERMS:
             try:
                 hits.extend(search_hatena(hatena_seed, results_per_query=results_per_query))
             except FetchError:
