@@ -148,7 +148,7 @@ def sync(
                 query_terms=query_terms,
                 follow_article_links=not simple,
                 enable_duckduckgo=not simple,
-                enable_hatena=not simple,
+                enable_hatena=True,
             )
             candidates = _load_candidates(conn, discovery["discovered_vuln_ids"])
             hits_by_vuln = _candidate_hits(discovery["search_hits"])
@@ -245,7 +245,7 @@ def main() -> None:
     parser.add_argument(
         "--simple",
         action="store_true",
-        help="Run RSS-only discovery without article-body or DuckDuckGo expansion.",
+        help="Run RSS and Hatena discovery without article-body or DuckDuckGo expansion.",
     )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

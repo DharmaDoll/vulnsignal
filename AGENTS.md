@@ -99,3 +99,6 @@ data_freshness()
 | Any fetch job or adapter | `docs/FEEDS.md` |
 | Schema / migrations | `docs/SCHEMA.md` |
 | Architecture decisions | `docs/ARCHITECTURE.md` |
+
+For agent-assisted hot updates, review pending Cloudflare Zero Wire articles
+using the bounded sub-agent workflow in docs/FEEDS.md (Cloudflare Zero Wire).

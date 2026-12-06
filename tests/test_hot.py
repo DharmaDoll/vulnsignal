@@ -101,7 +101,7 @@ class HotIntelTests(TestCase):
                     <div class="entry-summary">Apache で CVE-2026-49975 が話題。本文に CVE を含む。</div>
                   </div>
                   <span class="bookmark-count">
-                    <a href="/entry/s/qiita.com/long-910/items/76779fc1d8602dab73b3" data-gtm-click-label="entry-search-result-item-users">27 users</a>
+                    <a href="/entry/s/qiita.com/long-910/items/76779fc1d8602dab73b3" data-gtm-click-label="entry-search-result-item-users">30 users</a>
                   </span>
                 </li>
               </ul>
@@ -113,9 +113,12 @@ class HotIntelTests(TestCase):
         with patch("sync.hot_intel.fetch_text", return_value=html):
             hits = search_hatena("HTTP/2 Bomb")
 
+        with patch("sync.hot_intel.fetch_text", return_value=html.replace("30 users", "29 users")):
+            self.assertEqual([], search_hatena("脆弱性"))
+        self.assertIn("users=30", hits[0].query)
         self.assertEqual(1, len(hits))
         self.assertEqual("https://b.hatena.ne.jp/entry/s/qiita.com/long-910/items/76779fc1d8602dab73b3", hits[0].url)
-        self.assertEqual(27, hits[0].metadata["hatena_users"])
+        self.assertEqual(30, hits[0].metadata["hatena_users"])
         self.assertIn("CVE-2026-49975", hits[0].metadata["cve_ids"])
         self.assertEqual("Hatena Bookmark", hits[0].metadata["source_label"])
         self.assertEqual("https://qiita.com/long-910/items/76779fc1d8602dab73b3", hits[0].metadata["target_url"])
@@ -1066,7 +1069,7 @@ def test_discovery_keeps_evidence_after_tenth_hit_and_respects_cap():
     with patch("sync.hot_intel.fetch_rss_feed_items", return_value=items), patch(
         "sync.hot_intel.search_duckduckgo", side_effect=AssertionError
     ):
-        discovery = discover_hot_candidates(max_candidates=12)
+        discovery = discover_hot_candidates(max_candidates=12, enable_hatena=False)
     assert len(discovery["discovered_vuln_ids"]) == 12
     assert "CVE-2026-1011" in fetch_hot._candidate_hits(discovery["search_hits"])
 
@@ -1124,3 +1127,30 @@ def test_rss_ingest_to_mart_uses_article_attribution(tmp_path):
     items = search(db, kind="attention", until="2100-01-01")["items"]
     assert [i["vuln_id"] for i in items] == [good]
     assert items[0]["source_date"].startswith("2026-11-18T11:55:49")
+
+
+def test_hatena_uses_fixed_japanese_terms_for_discovery_and_individual_lookup():
+    from sync.hot_intel import collect_hot_evidence_for_vuln
+
+    with patch("sync.hot_intel.fetch_rss_feed_items", return_value=[]), patch(
+        "sync.hot_intel.search_duckduckgo", return_value=[]
+    ), patch("sync.hot_intel.search_hatena", return_value=[]) as search:
+        discover_hot_candidates(query_terms=["PHP"], follow_article_links=False)
+        assert [call.args[0] for call in search.call_args_list] == ["脆弱性", "脆弱"]
+        search.reset_mock()
+        collect_hot_evidence_for_vuln("CVE-2026-12345", title="PHP vulnerability")
+        assert [call.args[0] for call in search.call_args_list] == ["脆弱性", "脆弱"]
+
+
+def test_hatena_runs_both_queries_with_full_rss_candidates():
+    rss = {"feed": "News", "query": "feed", "title": "CVE-2026-10001",
+           "summary": "", "url": "https://example.com/a", "domain": "example.com",
+           "published_at": None, "cve_ids": ["CVE-2026-10001"]}
+    hit = SearchHit("query", "CVE-2026-10002", "https://b.hatena.ne.jp/entry/a",
+                    "b.hatena.ne.jp", {"cve_ids": ["CVE-2026-10002"], "hatena_users": 30})
+    with patch("sync.hot_intel.fetch_rss_feed_items", return_value=[rss]), patch(
+        "sync.hot_intel.search_hatena", return_value=[hit]
+    ) as search:
+        result = discover_hot_candidates(max_candidates=1, enable_duckduckgo=False)
+    assert [call.args[0] for call in search.call_args_list] == ["脆弱性", "脆弱"]
+    assert result["discovered_vuln_ids"] == ["CVE-2026-10001", "CVE-2026-10002"]

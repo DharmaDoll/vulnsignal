@@ -2,6 +2,8 @@
 
 現在の改修方針と受け入れ条件は[脆弱性推薦の改修計画書](RECOMMENDATION_PLAN.md)を参照。
 
+追加情報源：[Vulnerability Lookup連携計画書](VULNERABILITY_LOOKUP_PLAN.md)。初回30件の補完取得・差分評価は実装済み。期間・テーマ・件数でローカルの対象を絞り、依頼された個別調査時だけVLで補完する。通常検索への自動呼び出し、定期化、本番DB・ランキングへの反映は行わない。
+
 ## Previous feed feasibility phase
 
 The current phase is feed feasibility and local data quality. The goal is to prove that each source can provide useful, normalized vulnerability signals before building a heavier API or scoring layer.
