@@ -13,6 +13,7 @@ from itertools import zip_longest
 from typing import Any
 from urllib.parse import parse_qs, quote, quote_plus, urljoin, urlparse, unquote
 
+from sync import zero_wire
 from sync.common import FetchError, fetch_text
 
 
@@ -96,6 +97,7 @@ RSS_FEEDS = (
     ("Dark Reading", "https://www.darkreading.com/rss.xml"),
     ("BleepingComputer", "https://www.bleepingcomputer.com/feed/"),
     ("SecurityWeek", "https://www.securityweek.com/feed/"),
+    (zero_wire.FEED, zero_wire.URL),
 )
 
 
@@ -371,6 +373,10 @@ def fetch_rss_feed_items(
         if not title or not link:
             continue
         summary = strip_tags(description or "")
+        if feed_url == zero_wire.URL:
+            body = _xml_text(entry, "{http://purl.org/rss/1.0/modules/content/}encoded")
+            if body:
+                summary = " ".join((summary, strip_tags(body)))
         full_text = " ".join(part for part in (title, summary, link) if part)
         cve_ids = extract_cve_ids(full_text)
         item = {
@@ -383,7 +389,9 @@ def fetch_rss_feed_items(
             "published_at": published_at,
             "cve_ids": cve_ids,
         }
-        if not cve_ids and follow_article_links:
+        if feed_url == zero_wire.URL:
+            item["cve_ids"] = zero_wire.subjects(item, extract_cve_ids(title))
+        elif not cve_ids and follow_article_links:
             try:
                 add_article_metadata(item)
             except FetchError:
@@ -470,7 +478,7 @@ def discover_hot_candidates(
         for item in hits:
             if len(candidate_ids) >= max_candidates or len(fetched_urls) >= results_per_query:
                 break
-            if item["cve_ids"] or item["url"] in fetched_urls:
+            if item["feed"] == zero_wire.FEED or item["cve_ids"] or item["url"] in fetched_urls:
                 continue
             fetched_urls.add(item["url"])
             try:
@@ -664,7 +672,9 @@ def classify_hit(hit: SearchHit) -> HotEvidence | None:
     single_issue = len(extract_cve_ids(f"{hit.title} {hit.url}")) <= 1
     active = active and single_issue
     poc = poc and single_issue
-    if from_domain(("cisa.gov",)):
+    if hit.query == zero_wire.URL:
+        evidence_type, source_type, weight = "news_mention", "news", 0.45
+    elif from_domain(("cisa.gov",)):
         source_type = "cisa"
         if single_issue and any(_contains_positive_phrase(content_text, term)
                                 for term in ("known exploited vulnerabilities", "kev")):
